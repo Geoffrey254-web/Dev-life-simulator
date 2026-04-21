@@ -1,0 +1,519 @@
+import { useState } from "react";
+
+const structure = [
+  {
+    name: "ServerScriptService",
+    icon: "🖥️",
+    color: "#4ade80",
+    children: [
+      {
+        name: "DataManager",
+        tag: "Script",
+        color: "#86efac",
+        desc: "Loads & saves player XP, tools, completed chapters via DataStore. Autosaves every 5 min + on shutdown.",
+        files: ["onPlayerAdded()", "saveData()", "startAutosave()", "BindToClose()"]
+      },
+      {
+        name: "QuestHandler",
+        tag: "Script",
+        color: "#86efac",
+        desc: "Holds Quest1 data table. Creates RemoteEvents. Wires ProximityPrompt on NPC. Handles quest choice rewards.",
+        files: ["Quest1 table", "ShowDialogue RemoteEvent", "QuestChosen RemoteEvent", "prompt.Triggered", "questChosen.OnServerEvent"]
+      },
+      {
+        name: "EventSetup",
+        tag: "Script",
+        color: "#86efac",
+        desc: "Creates the UpdateQuestUI RemoteEvent in ReplicatedStorage on server start.",
+        files: ["UpdateQuestUI RemoteEvent"]
+      }
+    ]
+  },
+  {
+    name: "StarterPlayerScripts",
+    icon: "👤",
+    color: "#60a5fa",
+    children: [
+      {
+        name: "DialogueController",
+        tag: "LocalScript",
+        color: "#93c5fd",
+        desc: "Builds the dialogue box UI. Shows NPC lines one by one. Renders choice buttons on last line. Fires QuestChosen to server.",
+        files: ["showDialogue.OnClientEvent", "advanceDialogue()", "showChoices()", "questChosen:FireServer()"]
+      },
+      {
+        name: "ResultUI",
+        tag: "LocalScript",
+        color: "#93c5fd",
+        desc: "Shows the chapter complete popup when player finishes. Auto-hides after 3 seconds.",
+        files: ["updateQuestUI.OnClientEvent", "Chapter result frame", "Auto-hide task.wait(3)"]
+      },
+      {
+        name: "StatsDisplay",
+        tag: "LocalScript",
+        color: "#93c5fd",
+        desc: "Shows live XP counter in top-left corner. Updates whenever XP value changes.",
+        files: ["xp.Changed listener", "⚡ XP label"]
+      }
+    ]
+  },
+  {
+    name: "Workspace",
+    icon: "🌍",
+    color: "#f472b6",
+    children: [
+      {
+        name: "NPC",
+        tag: "Model",
+        color: "#f9a8d4",
+        desc: "Your NPC model. Must have a HumanoidRootPart. QuestHandler attaches a ProximityPrompt to it automatically.",
+        files: ["HumanoidRootPart (ProximityPrompt added by QuestHandler)"]
+      },
+      {
+        name: "Chapter1",
+        tag: "Folder",
+        color: "#f9a8d4",
+        desc: "Contains spawn point for Chapter 1 start.",
+        files: ["SpawnPoint (Part)"]
+      },
+      {
+        name: "Chapter1Finish",
+        tag: "Part",
+        color: "#f9a8d4",
+        desc: "Invisible trigger part. When touched, checks quest, fires result UI, marks chapter complete, teleports to Chapter 2.",
+        files: ["Touched event", "SetAttribute Completed_Chapter1", "updateQuestUI:FireClient()", "character:MoveTo()"]
+      },
+      {
+        name: "Chapter2",
+        tag: "Folder",
+        color: "#f9a8d4",
+        desc: "Next chapter area. Player is teleported here after Chapter 1 completes.",
+        files: ["SpawnPoint (Part)"]
+      }
+    ]
+  },
+  {
+    name: "ReplicatedStorage",
+    icon: "📡",
+    color: "#facc15",
+    children: [
+      { name: "ShowDialogue", tag: "RemoteEvent", color: "#fde68a", desc: "Server → Client. Sends quest dialogue data to trigger the dialogue UI.", files: [] },
+      { name: "QuestChosen", tag: "RemoteEvent", color: "#fde68a", desc: "Client → Server. Sends the player's chosen quest option back to apply rewards.", files: [] },
+      { name: "UpdateQuestUI", tag: "RemoteEvent", color: "#fde68a", desc: "Server → Client. Sends chapter complete message to show result popup.", files: [] }
+    ]
+  }
+];
+
+const flowSteps = [
+  { icon: "🚶", text: "Player spawns in room" },
+  { icon: "💬", text: "Walks to NPC → ProximityPrompt appears" },
+  { icon: "📜", text: "Server fires ShowDialogue → Client shows dialogue box" },
+  { icon: "🔘", text: "Player clicks Next through lines, then picks a choice" },
+  { icon: "📤", text: "Client fires QuestChosen → Server sets XP + Tool + CurrentQuest" },
+  { icon: "🏁", text: "Player reaches Chapter1Finish part → Touched fires" },
+  { icon: "✅", text: "Server marks chapter complete, fires result UI" },
+  { icon: "🚀", text: "Player teleports to Chapter 2 after 3 seconds" },
+];
+
+export default function App() {
+  const [expanded, setExpanded] = useState({});
+  const [activeNode, setActiveNode] = useState(null);
+
+  const toggle = (key) => setExpanded(e => ({ ...e, [key]: !e[key] }));
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: "#0f0f1a",
+      color: "#e2e8f0",
+      fontFamily: "'Courier New', monospace",
+      padding: "24px",
+    }}>
+      <div style={{ maxWidth: 900, margin: "0 auto" }}>
+
+        {/* Header */}
+        <div style={{ textAlign: "center", marginBottom: 32 }}>
+          <div style={{ fontSize: 13, color: "#60a5fa", letterSpacing: 4, marginBottom: 8 }}>ROBLOX STUDIO</div>
+          <h1 style={{ fontSize: 28, fontWeight: 900, margin: 0, color: "#f8fafc", letterSpacing: -1 }}>
+            🐛 Bugslayer — File Structure
+          </h1>
+          <div style={{ fontSize: 13, color: "#64748b", marginTop: 8 }}>Click any file to see its responsibilities</div>
+        </div>
+
+        {/* Tree */}
+        <div style={{ display: "grid", gap: 12, marginBottom: 40 }}>
+          {structure.map((section) => (
+            <div key={section.name} style={{
+              background: "#161624",
+              border: `1px solid #1e1e32`,
+              borderRadius: 12,
+              overflow: "hidden"
+            }}>
+              {/* Section Header */}
+              <div
+                onClick={() => toggle(section.name)}
+                style={{
+                  display: "flex", alignItems: "center", gap: 10,
+                  padding: "12px 16px", cursor: "pointer",
+                  borderBottom: expanded[section.name] ? "1px solid #1e1e32" : "none",
+                  userSelect: "none"
+                }}
+              >
+                <span style={{ fontSize: 18 }}>{section.icon}</span>
+                <span style={{ fontWeight: 700, fontSize: 15, color: section.color }}>{section.name}</span>
+                <span style={{
+                  marginLeft: "auto", fontSize: 18, color: "#475569",
+                  transform: expanded[section.name] ? "rotate(90deg)" : "none",
+                  transition: "transform 0.2s"
+                }}>▶</span>
+              </div>
+
+              {/* Children */}
+              {expanded[section.name] && (
+                <div style={{ padding: "8px 12px 12px" }}>
+                  {section.children.map((child) => {
+                    const key = section.name + child.name;
+                    const isActive = activeNode === key;
+                    return (
+                      <div key={child.name}
+                        onClick={() => setActiveNode(isActive ? null : key)}
+                        style={{
+                          borderRadius: 8, marginBottom: 6,
+                          border: `1px solid ${isActive ? child.color + "66" : "#1e1e32"}`,
+                          background: isActive ? "#0f0f1a" : "#1a1a2e",
+                          cursor: "pointer", overflow: "hidden",
+                          transition: "border-color 0.2s"
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px" }}>
+                          <span style={{ color: "#475569", fontSize: 13 }}>├──</span>
+                          <span style={{ fontWeight: 600, fontSize: 14, color: "#f1f5f9" }}>{child.name}</span>
+                          <span style={{
+                            fontSize: 11, padding: "2px 8px", borderRadius: 20,
+                            background: child.color + "22", color: child.color,
+                            fontWeight: 700, letterSpacing: 0.5
+                          }}>{child.tag}</span>
+                        </div>
+
+                        {isActive && (
+                          <div style={{ padding: "0 14px 12px 38px" }}>
+                            <p style={{ margin: "0 0 8px", fontSize: 13, color: "#94a3b8", lineHeight: 1.5 }}>{child.desc}</p>
+                            {child.files.length > 0 && (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                {child.files.map(f => (
+                                  <span key={f} style={{
+                                    fontSize: 11, padding: "3px 8px", borderRadius: 4,
+                                    background: "#0f0f1a", color: "#64748b",
+                                    border: "1px solid #1e1e32", fontFamily: "monospace"
+                                  }}>{f}</span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Flow */}
+        <div style={{
+          background: "#161624", border: "1px solid #1e1e32",
+          borderRadius: 12, padding: 20
+        }}>
+          <div style={{ fontSize: 13, color: "#60a5fa", letterSpacing: 3, marginBottom: 16, fontWeight: 700 }}>
+            CHAPTER 1 — GAME FLOW
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+            {flowSteps.map((step, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: "#1a1a2e", border: "1px solid #2d2d4e",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 14, flexShrink: 0
+                  }}>{step.icon}</div>
+                  {i < flowSteps.length - 1 && (
+                    <div style={{ width: 1, height: 20, background: "#2d2d4e" }} />
+                  )}
+                </div>
+                <div style={{ paddingTop: 6, paddingBottom: i < flowSteps.length - 1 ? 0 : 0 }}>
+                  <span style={{ fontSize: 13, color: "#cbd5e1" }}>{step.text}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ textAlign: "center", marginTop: 24, fontSize: 12, color: "#334155" }}>
+          Click section headers to expand • Click files for details
+        </div>
+      </div>
+    </div>
+  );
+}
+import { useState } from "react";
+
+const structure = [
+  {
+    name: "ServerScriptService",
+    icon: "🖥️",
+    color: "#4ade80",
+    children: [
+      {
+        name: "DataManager",
+        tag: "Script",
+        color: "#86efac",
+        desc: "Loads & saves player XP, tools, completed chapters via DataStore. Autosaves every 5 min + on shutdown.",
+        files: ["onPlayerAdded()", "saveData()", "startAutosave()", "BindToClose()"]
+      },
+      {
+        name: "QuestHandler",
+        tag: "Script",
+        color: "#86efac",
+        desc: "Holds Quest1 data table. Creates RemoteEvents. Wires ProximityPrompt on NPC. Handles quest choice rewards.",
+        files: ["Quest1 table", "ShowDialogue RemoteEvent", "QuestChosen RemoteEvent", "prompt.Triggered", "questChosen.OnServerEvent"]
+      },
+      {
+        name: "EventSetup",
+        tag: "Script",
+        color: "#86efac",
+        desc: "Creates the UpdateQuestUI RemoteEvent in ReplicatedStorage on server start.",
+        files: ["UpdateQuestUI RemoteEvent"]
+      }
+    ]
+  },
+  {
+    name: "StarterPlayerScripts",
+    icon: "👤",
+    color: "#60a5fa",
+    children: [
+      {
+        name: "DialogueController",
+        tag: "LocalScript",
+        color: "#93c5fd",
+        desc: "Builds the dialogue box UI. Shows NPC lines one by one. Renders choice buttons on last line. Fires QuestChosen to server.",
+        files: ["showDialogue.OnClientEvent", "advanceDialogue()", "showChoices()", "questChosen:FireServer()"]
+      },
+      {
+        name: "ResultUI",
+        tag: "LocalScript",
+        color: "#93c5fd",
+        desc: "Shows the chapter complete popup when player finishes. Auto-hides after 3 seconds.",
+        files: ["updateQuestUI.OnClientEvent", "Chapter result frame", "Auto-hide task.wait(3)"]
+      },
+      {
+        name: "StatsDisplay",
+        tag: "LocalScript",
+        color: "#93c5fd",
+        desc: "Shows live XP counter in top-left corner. Updates whenever XP value changes.",
+        files: ["xp.Changed listener", "⚡ XP label"]
+      }
+    ]
+  },
+  {
+    name: "Workspace",
+    icon: "🌍",
+    color: "#f472b6",
+    children: [
+      {
+        name: "NPC",
+        tag: "Model",
+        color: "#f9a8d4",
+        desc: "Your NPC model. Must have a HumanoidRootPart. QuestHandler attaches a ProximityPrompt to it automatically.",
+        files: ["HumanoidRootPart (ProximityPrompt added by QuestHandler)"]
+      },
+      {
+        name: "Chapter1",
+        tag: "Folder",
+        color: "#f9a8d4",
+        desc: "Contains spawn point for Chapter 1 start.",
+        files: ["SpawnPoint (Part)"]
+      },
+      {
+        name: "Chapter1Finish",
+        tag: "Part",
+        color: "#f9a8d4",
+        desc: "Invisible trigger part. When touched, checks quest, fires result UI, marks chapter complete, teleports to Chapter 2.",
+        files: ["Touched event", "SetAttribute Completed_Chapter1", "updateQuestUI:FireClient()", "character:MoveTo()"]
+      },
+      {
+        name: "Chapter2",
+        tag: "Folder",
+        color: "#f9a8d4",
+        desc: "Next chapter area. Player is teleported here after Chapter 1 completes.",
+        files: ["SpawnPoint (Part)"]
+      }
+    ]
+  },
+  {
+    name: "ReplicatedStorage",
+    icon: "📡",
+    color: "#facc15",
+    children: [
+      { name: "ShowDialogue", tag: "RemoteEvent", color: "#fde68a", desc: "Server → Client. Sends quest dialogue data to trigger the dialogue UI.", files: [] },
+      { name: "QuestChosen", tag: "RemoteEvent", color: "#fde68a", desc: "Client → Server. Sends the player's chosen quest option back to apply rewards.", files: [] },
+      { name: "UpdateQuestUI", tag: "RemoteEvent", color: "#fde68a", desc: "Server → Client. Sends chapter complete message to show result popup.", files: [] }
+    ]
+  }
+];
+
+const flowSteps = [
+  { icon: "🚶", text: "Player spawns in room" },
+  { icon: "💬", text: "Walks to NPC → ProximityPrompt appears" },
+  { icon: "📜", text: "Server fires ShowDialogue → Client shows dialogue box" },
+  { icon: "🔘", text: "Player clicks Next through lines, then picks a choice" },
+  { icon: "📤", text: "Client fires QuestChosen → Server sets XP + Tool + CurrentQuest" },
+  { icon: "🏁", text: "Player reaches Chapter1Finish part → Touched fires" },
+  { icon: "✅", text: "Server marks chapter complete, fires result UI" },
+  { icon: "🚀", text: "Player teleports to Chapter 2 after 3 seconds" },
+];
+
+export default function App() {
+  const [expanded, setExpanded] = useState({});
+  const [activeNode, setActiveNode] = useState(null);
+
+  const toggle = (key) => setExpanded(e => ({ ...e, [key]: !e[key] }));
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: "#0f0f1a",
+      color: "#e2e8f0",
+      fontFamily: "'Courier New', monospace",
+      padding: "24px",
+    }}>
+      <div style={{ maxWidth: 900, margin: "0 auto" }}>
+
+        {/* Header */}
+        <div style={{ textAlign: "center", marginBottom: 32 }}>
+          <div style={{ fontSize: 13, color: "#60a5fa", letterSpacing: 4, marginBottom: 8 }}>ROBLOX STUDIO</div>
+          <h1 style={{ fontSize: 28, fontWeight: 900, margin: 0, color: "#f8fafc", letterSpacing: -1 }}>
+            🐛 Bugslayer — File Structure
+          </h1>
+          <div style={{ fontSize: 13, color: "#64748b", marginTop: 8 }}>Click any file to see its responsibilities</div>
+        </div>
+
+        {/* Tree */}
+        <div style={{ display: "grid", gap: 12, marginBottom: 40 }}>
+          {structure.map((section) => (
+            <div key={section.name} style={{
+              background: "#161624",
+              border: `1px solid #1e1e32`,
+              borderRadius: 12,
+              overflow: "hidden"
+            }}>
+              {/* Section Header */}
+              <div
+                onClick={() => toggle(section.name)}
+                style={{
+                  display: "flex", alignItems: "center", gap: 10,
+                  padding: "12px 16px", cursor: "pointer",
+                  borderBottom: expanded[section.name] ? "1px solid #1e1e32" : "none",
+                  userSelect: "none"
+                }}
+              >
+                <span style={{ fontSize: 18 }}>{section.icon}</span>
+                <span style={{ fontWeight: 700, fontSize: 15, color: section.color }}>{section.name}</span>
+                <span style={{
+                  marginLeft: "auto", fontSize: 18, color: "#475569",
+                  transform: expanded[section.name] ? "rotate(90deg)" : "none",
+                  transition: "transform 0.2s"
+                }}>▶</span>
+              </div>
+
+              {/* Children */}
+              {expanded[section.name] && (
+                <div style={{ padding: "8px 12px 12px" }}>
+                  {section.children.map((child) => {
+                    const key = section.name + child.name;
+                    const isActive = activeNode === key;
+                    return (
+                      <div key={child.name}
+                        onClick={() => setActiveNode(isActive ? null : key)}
+                        style={{
+                          borderRadius: 8, marginBottom: 6,
+                          border: `1px solid ${isActive ? child.color + "66" : "#1e1e32"}`,
+                          background: isActive ? "#0f0f1a" : "#1a1a2e",
+                          cursor: "pointer", overflow: "hidden",
+                          transition: "border-color 0.2s"
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px" }}>
+                          <span style={{ color: "#475569", fontSize: 13 }}>├──</span>
+                          <span style={{ fontWeight: 600, fontSize: 14, color: "#f1f5f9" }}>{child.name}</span>
+                          <span style={{
+                            fontSize: 11, padding: "2px 8px", borderRadius: 20,
+                            background: child.color + "22", color: child.color,
+                            fontWeight: 700, letterSpacing: 0.5
+                          }}>{child.tag}</span>
+                        </div>
+
+                        {isActive && (
+                          <div style={{ padding: "0 14px 12px 38px" }}>
+                            <p style={{ margin: "0 0 8px", fontSize: 13, color: "#94a3b8", lineHeight: 1.5 }}>{child.desc}</p>
+                            {child.files.length > 0 && (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                {child.files.map(f => (
+                                  <span key={f} style={{
+                                    fontSize: 11, padding: "3px 8px", borderRadius: 4,
+                                    background: "#0f0f1a", color: "#64748b",
+                                    border: "1px solid #1e1e32", fontFamily: "monospace"
+                                  }}>{f}</span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Flow */}
+        <div style={{
+          background: "#161624", border: "1px solid #1e1e32",
+          borderRadius: 12, padding: 20
+        }}>
+          <div style={{ fontSize: 13, color: "#60a5fa", letterSpacing: 3, marginBottom: 16, fontWeight: 700 }}>
+            CHAPTER 1 — GAME FLOW
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+            {flowSteps.map((step, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: "#1a1a2e", border: "1px solid #2d2d4e",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 14, flexShrink: 0
+                  }}>{step.icon}</div>
+                  {i < flowSteps.length - 1 && (
+                    <div style={{ width: 1, height: 20, background: "#2d2d4e" }} />
+                  )}
+                </div>
+                <div style={{ paddingTop: 6, paddingBottom: i < flowSteps.length - 1 ? 0 : 0 }}>
+                  <span style={{ fontSize: 13, color: "#cbd5e1" }}>{step.text}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ textAlign: "center", marginTop: 24, fontSize: 12, color: "#334155" }}>
+          Click section headers to expand • Click files for details
+        </div>
+      </div>
+    </div>
+  );
+}
+
